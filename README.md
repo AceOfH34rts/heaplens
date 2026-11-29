@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/AceOfH34rts/heaplens)](https://github.com/AceOfH34rts/heaplens/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**`heaplens`** is a userland dynamic memory allocator, hardening verifier, and heap-state visualizer written in C17. Modeled on `glibc`'s `ptmalloc2`, it implements boundary-tag chunk management, per-size `tcache` bins, `glibc >= 2.32` **Safe-Linking (`PROTECT_PTR`)**, `tcache->key` double-free detection, and unsorted-bin coalescing alongside interactive terminal rendering and JSON state export.
+**`heaplens`** is a userland dynamic memory allocator, hardening verifier, and heap-state visualizer written in C. Modeled on `glibc`'s `ptmalloc2`, it implements boundary-tag chunk management, per-size `tcache` bins, `glibc >= 2.32` **Safe-Linking (`PROTECT_PTR`)**, `tcache->key` double-free detection, and unsorted-bin coalescing alongside interactive terminal rendering and JSON state export.
 
 ---
 
