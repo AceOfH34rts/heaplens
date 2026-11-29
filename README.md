@@ -1,6 +1,6 @@
 # heaplens
 
-![Tests](https://img.shields.io/badge/tests-passing-brightgreen)
+[![CI](https://github.com/AceOfH34rts/heaplens/actions/workflows/ci.yml/badge.svg)](https://github.com/AceOfH34rts/heaplens/actions/workflows/ci.yml)
 ![Language](https://img.shields.io/badge/language-C17-00599C)
 ![Topic](https://img.shields.io/badge/internals-ptmalloc2%20%2F%20Safe--Linking-blueviolet)
 ![License](https://img.shields.io/badge/license-MIT-green)
