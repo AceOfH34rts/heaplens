@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "heaplens.h"
 
+#include <limits.h>
 #include <string.h>
 #include <sys/mman.h>
 
@@ -94,8 +95,21 @@ void hl_arena_destroy(hl_arena_t *arena) {
     }
 }
 
+size_t hl_usable_size(const void *user_ptr) {
+    if (!user_ptr) {
+        return 0;
+    }
+    const hl_chunk_t *c = (const hl_chunk_t *)((const uint8_t *)user_ptr - HL_HDR_SIZE);
+    size_t csz = hl_chunk_size(c);
+    return (csz >= HL_MIN_CHUNK_SIZE) ? (csz - HL_HDR_SIZE) : 0;
+}
+
 void *hl_malloc(hl_arena_t *a, size_t req_size) {
     if (!a || !a->base) {
+        return NULL;
+    }
+    if (req_size > a->capacity) {
+        a->last_error = HL_ERR_OOM;
         return NULL;
     }
     size_t nb = request_to_chunk_size(req_size);
@@ -174,6 +188,49 @@ void *hl_malloc(hl_arena_t *a, size_t req_size) {
     return (uint8_t *)alloc + HL_HDR_SIZE;
 }
 
+void *hl_calloc(hl_arena_t *a, size_t nmemb, size_t size) {
+    if (!a) {
+        return NULL;
+    }
+    if (nmemb != 0 && size > SIZE_MAX / nmemb) {
+        a->last_error = HL_ERR_OVERFLOW;
+        return NULL;
+    }
+    size_t total = nmemb * size;
+    void *p = hl_malloc(a, total);
+    if (p) {
+        memset(p, 0, hl_usable_size(p));
+    }
+    return p;
+}
+
+void *hl_realloc(hl_arena_t *a, void *user_ptr, size_t new_size) {
+    if (!a) {
+        return NULL;
+    }
+    if (!user_ptr) {
+        return hl_malloc(a, new_size);
+    }
+    if (new_size == 0) {
+        hl_free(a, user_ptr);
+        return NULL;
+    }
+
+    size_t old_usable = hl_usable_size(user_ptr);
+    if (new_size <= old_usable) {
+        a->last_error = HL_OK;
+        return user_ptr;
+    }
+
+    void *fresh = hl_malloc(a, new_size);
+    if (!fresh) {
+        return NULL;
+    }
+    memcpy(fresh, user_ptr, old_usable);
+    hl_free(a, user_ptr);
+    return fresh;
+}
+
 hl_status_t hl_free(hl_arena_t *a, void *user_ptr) {
     if (!a || !user_ptr) {
         return HL_OK;
@@ -202,7 +259,7 @@ hl_status_t hl_free(hl_arena_t *a, void *user_ptr) {
         return (a->last_error = HL_ERR_DOUBLE_FREE);
     }
 
-    /* Fast path: insert into tcache if bin not full (keeps PREV_INUSE set on next chunk!) */
+    /* Fast path: insert into tcache if bin not full (keeps PREV_INUSE set on next chunk) */
     if (tc_idx >= 0 && a->tcache_counts[tc_idx] < HL_TCACHE_MAX) {
         entry->next_mangled = encode_fd(a, (uintptr_t)&entry->next_mangled, a->tcache_heads[tc_idx]);
         entry->key = a->tcache_key_secret;
@@ -304,6 +361,7 @@ const char *hl_status_str(hl_status_t st) {
         case HL_ERR_UNALIGNED:    return "malloc(): unaligned tcache/chunk address";
         case HL_ERR_CORRUPT_SIZE: return "corrupted size vs. prev_size metadata";
         case HL_ERR_BOUNDS:       return "pointer outside arena bounds";
+        case HL_ERR_OVERFLOW:     return "calloc(): integer multiplication overflow";
         default:                  return "unknown allocator error";
     }
 }

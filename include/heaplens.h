@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#define HEAPLENS_VERSION  "0.2.0"
 #define HL_ALIGN          16UL
 #define HL_MIN_CHUNK_SIZE 32UL
 #define HL_HDR_SIZE       16UL
@@ -22,7 +23,8 @@ typedef enum {
     HL_ERR_DOUBLE_FREE = -2,
     HL_ERR_UNALIGNED = -3,
     HL_ERR_CORRUPT_SIZE = -4,
-    HL_ERR_BOUNDS = -5
+    HL_ERR_BOUNDS = -5,
+    HL_ERR_OVERFLOW = -6
 } hl_status_t;
 
 typedef struct hl_chunk {
@@ -74,12 +76,17 @@ int hl_arena_init(hl_arena_t *arena, size_t capacity, bool safe_linking);
 void hl_arena_destroy(hl_arena_t *arena);
 
 void *hl_malloc(hl_arena_t *arena, size_t req_size);
+void *hl_calloc(hl_arena_t *arena, size_t nmemb, size_t size);
+void *hl_realloc(hl_arena_t *arena, void *user_ptr, size_t new_size);
 hl_status_t hl_free(hl_arena_t *arena, void *user_ptr);
+size_t hl_usable_size(const void *user_ptr);
+
 hl_status_t hl_audit(const hl_arena_t *arena);
 const char *hl_status_str(hl_status_t st);
 
-/* Visualization */
+/* Visualization & Telemetry */
 void hl_dump_heap(const hl_arena_t *arena, FILE *out, bool no_color);
 void hl_dump_bins(const hl_arena_t *arena, FILE *out, bool no_color);
+void hl_export_json(const hl_arena_t *arena, FILE *out);
 
 #endif /* HEAPLENS_H */

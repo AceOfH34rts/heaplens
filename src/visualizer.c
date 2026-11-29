@@ -123,3 +123,43 @@ void hl_dump_bins(const hl_arena_t *a, FILE *out, bool nc) {
         fprintf(out, "  (all freelists empty)\n");
     }
 }
+
+void hl_export_json(const hl_arena_t *a, FILE *out) {
+    fprintf(out, "{\n");
+    fprintf(out, "  \"version\": \"%s\",\n", HEAPLENS_VERSION);
+    fprintf(out, "  \"arena_base\": \"0x%" PRIxPTR "\",\n", (uintptr_t)a->base);
+    fprintf(out, "  \"capacity\": %zu,\n", a->capacity);
+    fprintf(out, "  \"safe_linking\": %s,\n", a->safe_linking ? "true" : "false");
+    fprintf(out, "  \"chunks\": [\n");
+
+    const uint8_t *p = a->base;
+    const uint8_t *end = a->base + a->capacity;
+    bool first = true;
+    while (p < end) {
+        const hl_chunk_t *c = (const hl_chunk_t *)p;
+        size_t sz = hl_chunk_size(c);
+        if (sz < HL_MIN_CHUNK_SIZE || p + sz > end) {
+            break;
+        }
+        const char *state = "allocated";
+        if (c == a->top) {
+            state = "top";
+        } else {
+            uintptr_t uaddr = (uintptr_t)(p + HL_HDR_SIZE);
+            if (find_in_tcache(a, uaddr) >= 0) {
+                state = "free_tcache";
+            } else if (!hl_prev_inuse((const hl_chunk_t *)(p + sz))) {
+                state = "free_unsorted";
+            }
+        }
+        fprintf(out, "    %s{\"header\": \"0x%" PRIxPTR "\", \"size\": %zu, \"prev_inuse\": %s, \"state\": \"%s\"}\n",
+                first ? "" : ",", (uintptr_t)c, sz,
+                hl_prev_inuse(c) ? "true" : "false", state);
+        first = false;
+        if (c == a->top) {
+            break;
+        }
+        p += sz;
+    }
+    fprintf(out, "  ]\n}\n");
+}

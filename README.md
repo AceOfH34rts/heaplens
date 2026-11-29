@@ -1,22 +1,52 @@
-# heaplens [![ci](https://github.com/AceOfH34rts/heaplens/actions/workflows/ci.yml/badge.svg)](https://github.com/AceOfH34rts/heaplens/actions/workflows/ci.yml)
+# heaplens
 
-Small C17 heap allocator modeled after `glibc`'s `ptmalloc2` to visualize chunk metadata, `tcache` LIFO bins, `glibc >= 2.32` Safe-Linking (`(pos >> 12) ^ ptr`), `tcache->key` double-free checks, and unsorted bin coalescing in the terminal.
+[![CI](https://github.com/AceOfH34rts/heaplens/actions/workflows/ci.yml/badge.svg)](https://github.com/AceOfH34rts/heaplens/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/AceOfH34rts/heaplens)](https://github.com/AceOfH34rts/heaplens/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## build
+**`heaplens`** is a userland dynamic memory allocator, hardening verifier, and heap-state visualizer written in C17. Modeled on `glibc`'s `ptmalloc2`, it implements boundary-tag chunk management, per-size `tcache` bins, `glibc >= 2.32` **Safe-Linking (`PROTECT_PTR`)**, `tcache->key` double-free detection, and unsorted-bin coalescing alongside interactive terminal rendering and JSON state export.
+
+---
+
+## Features
+
+- **Complete Allocator Primitives:** `hl_malloc`, `hl_calloc` (with `SIZE_MAX` multiplication overflow protection), `hl_realloc`, `hl_free`, `hl_usable_size`, and full-arena invariant verification (`hl_audit`).
+- **Configurable Safe-Linking (`--no-safe-linking`):** Compare `glibc >= 2.32` ASLR-masked `fd` pointers `(pos >> 12) ^ ptr` directly against legacy unmasked singly-linked `tcache` chains.
+- **Hardening Diagnostics:** Deterministic detection of `tcache` double-frees, unaligned freelist pointer corruption, out-of-arena bounds violations, and `size` vs. `prev_size` mismatches.
+- **Visual & Structured Output:** Renders physical chunk tables and freelist chains in ANSI/ASCII or exports machine-readable JSON (`--json`).
+
+---
+
+## Build & Test
 
 ```bash
 make
 make test
+sudo make install PREFIX=/usr/local
 ```
 
-## usage
+---
+
+## Usage
 
 ```bash
-./bin/heaplens demo tcache
-./bin/heaplens demo coalesce
-./bin/heaplens safelink 0x7ffff7c01010 0x7ffff7c01030
-./bin/heaplens script trace.txt
+# Inspect tcache LIFO ordering, Safe-Linking mangled pointers & double-free guards
+heaplens demo tcache
+
+# Compare legacy pre-glibc-2.32 raw tcache pointers in JSON format
+heaplens --no-safe-linking --json demo tcache
+
+# Inspect unsorted-bin backward coalescing
+heaplens demo coalesce
+
+# Evaluate PROTECT_PTR / REVEAL_PTR pointer arithmetic
+heaplens safelink 0x7ffff7c01010 0x7ffff7c01030
+
+# Execute a scripted allocation/reallocation trace
+heaplens script workload.txt
 ```
+
+### Physical Layout Output
 
 ```text
 === Arena Physical Layout [base=0x77ce595ea000, cap=0x1000, safe_linking=ON] ===
@@ -30,6 +60,12 @@ make test
   +------------------+--------+------------+--------------------------------------+
 ```
 
-## license
+---
 
-MIT
+## Documentation
+
+See [`docs/INTERNALS.md`](docs/INTERNALS.md) for chunk header layout, Safe-Linking equations, and consolidation invariants.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
