@@ -1,6 +1,7 @@
 #include "heaplens.h"
 
 #include <inttypes.h>
+#include <string.h>
 
 #define C_RST(nc) ((nc) ? "" : "\033[0m")
 #define C_GRN(nc) ((nc) ? "" : "\033[1;32m")
@@ -12,8 +13,8 @@
 static int find_in_tcache(const hl_arena_t *a, uintptr_t user_addr) {
     for (int b = 0; b < HL_TCACHE_BINS; b++) {
         uintptr_t cur = a->tcache_heads[b];
-        uint8_t steps = 0;
-        while (cur != 0 && steps < HL_TCACHE_MAX) {
+        int steps = 0;
+        while (cur != 0 && steps <= HL_TCACHE_MAX) {
             if (cur == user_addr) {
                 return b;
             }
@@ -32,7 +33,10 @@ static int find_in_tcache(const hl_arena_t *a, uintptr_t user_addr) {
     return -1;
 }
 
-void hl_dump_heap(const hl_arena_t *a, FILE *out, bool nc) {
+void hl_dump_heap(const hl_arena_t *arena, FILE *out, bool nc) {
+    hl_arena_t *a = (hl_arena_t *)arena;
+    hl_arena_lock(a);
+
     fprintf(out, "\n%s=== Arena Physical Layout [base=%p, cap=0x%zx, safe_linking=%s] ===%s\n",
             C_CYN(nc), (void *)a->base, a->capacity,
             a->safe_linking ? "ON" : "OFF", C_RST(nc));
@@ -72,16 +76,22 @@ void hl_dump_heap(const hl_arena_t *a, FILE *out, bool nc) {
                     (const void *)c, sz, flag_s, C_YEL(nc), C_RST(nc),
                     (const void *)fn->fd, (const void *)fn->bk);
         } else {
-            fprintf(out, "  | %p | 0x%04zx | %-10s | %sALLOCATED%s user=%p       |\n",
-                    (const void *)c, sz, flag_s, C_GRN(nc), C_RST(nc), (const void *)uaddr);
+            fprintf(out, "  | %p | 0x%04zx | %-10s | %sALLOCATED%s user=%p usable=0x%zx |\n",
+                    (const void *)c, sz, flag_s, C_GRN(nc), C_RST(nc),
+                    (const void *)uaddr, sz - HL_HDR_SIZE);
         }
 
         p += sz;
     }
     fprintf(out, "  +------------------+--------+------------+--------------------------------------+\n");
+
+    hl_arena_unlock(a);
 }
 
-void hl_dump_bins(const hl_arena_t *a, FILE *out, bool nc) {
+void hl_dump_bins(const hl_arena_t *arena, FILE *out, bool nc) {
+    hl_arena_t *a = (hl_arena_t *)arena;
+    hl_arena_lock(a);
+
     fprintf(out, "\n%s=== Tcache & Unsorted Bins ===%s\n", C_CYN(nc), C_RST(nc));
     bool any = false;
     for (int b = 0; b < HL_TCACHE_BINS; b++) {
@@ -122,16 +132,77 @@ void hl_dump_bins(const hl_arena_t *a, FILE *out, bool nc) {
     if (!any) {
         fprintf(out, "  (all freelists empty)\n");
     }
+
+    hl_arena_unlock(a);
 }
 
-void hl_export_json(const hl_arena_t *a, FILE *out) {
+void hl_dump_stats(const hl_arena_t *arena, FILE *out, bool nc) {
+    hl_stats_t st;
+    if (hl_stats(arena, &st) != HL_OK) {
+        fprintf(out, "  (arena failed invariant check; stats unavailable)\n");
+        return;
+    }
+
+    fprintf(out, "\n%s=== Arena Telemetry ===%s\n", C_CYN(nc), C_RST(nc));
+    fprintf(out, "  Capacity          : 0x%zx (%zu bytes)\n", st.capacity, st.capacity);
+    fprintf(out, "  Physical chunks   : %zu\n", st.chunk_count);
+    fprintf(out, "  Allocated chunks  : %zu (%zu bytes)\n", st.allocated_chunks, st.allocated_bytes);
+    fprintf(out, "  Free chunks       : %zu (%zu bytes)\n", st.free_chunks, st.free_bytes);
+    fprintf(out, "    top             : %zu bytes\n", st.top_bytes);
+    fprintf(out, "    tcache          : %zu chunks, %zu bytes\n", st.tcache_chunks, st.tcache_bytes);
+    fprintf(out, "    unsorted        : %zu chunks, %zu bytes\n", st.unsorted_chunks, st.unsorted_bytes);
+    fprintf(out, "  Largest free      : %zu bytes\n", st.largest_free_bytes);
+    fprintf(out, "  Fragmentation     : %u%%\n", st.fragmentation_pct);
+    fprintf(out, "  Tcache occupancy  : %u%%\n", st.tcache_occupancy_pct);
+    fprintf(out, "  Invariant audit   : %s%s%s\n", st.audit == HL_OK ? C_GRN(nc) : C_YEL(nc),
+            hl_status_str(st.audit), C_RST(nc));
+}
+
+void hl_export_json(const hl_arena_t *arena, FILE *out) {
+    hl_stats_t st;
+    bool stats_ok = hl_stats(arena, &st) == HL_OK;
+    hl_arena_t *a = (hl_arena_t *)arena;
+    hl_arena_lock(a);
+
     fprintf(out, "{\n");
     fprintf(out, "  \"version\": \"%s\",\n", HEAPLENS_VERSION);
     fprintf(out, "  \"arena_base\": \"0x%" PRIxPTR "\",\n", (uintptr_t)a->base);
     fprintf(out, "  \"capacity\": %zu,\n", a->capacity);
     fprintf(out, "  \"safe_linking\": %s,\n", a->safe_linking ? "true" : "false");
-    fprintf(out, "  \"chunks\": [\n");
+    fprintf(out, "  \"tcache_bins\": %d,\n", HL_TCACHE_BINS);
+    fprintf(out, "  \"tcache_max\": %d,\n", HL_TCACHE_MAX);
 
+    fprintf(out, "  \"stats\": ");
+    if (!stats_ok) {
+        fprintf(out, "null,\n");
+    } else {
+        fprintf(out,
+                "{\"chunk_count\": %zu, \"allocated_chunks\": %zu, \"free_chunks\": %zu, "
+                "\"allocated_bytes\": %zu, \"free_bytes\": %zu, \"top_bytes\": %zu, "
+                "\"tcache_chunks\": %zu, \"tcache_bytes\": %zu, \"unsorted_chunks\": %zu, "
+                "\"unsorted_bytes\": %zu, \"largest_free_bytes\": %zu, "
+                "\"fragmentation_pct\": %u, \"tcache_occupancy_pct\": %u, \"audit\": \"%s\"},\n",
+                st.chunk_count, st.allocated_chunks, st.free_chunks,
+                st.allocated_bytes, st.free_bytes, st.top_bytes,
+                st.tcache_chunks, st.tcache_bytes, st.unsorted_chunks,
+                st.unsorted_bytes, st.largest_free_bytes,
+                st.fragmentation_pct, st.tcache_occupancy_pct, hl_status_str(st.audit));
+    }
+
+    fprintf(out, "  \"tcache\": [");
+    bool first_bin = true;
+    for (int b = 0; b < HL_TCACHE_BINS; b++) {
+        if (a->tcache_counts[b] == 0) {
+            continue;
+        }
+        fprintf(out, "%s\n    {\"bin\": %d, \"chunk_size\": %zu, \"count\": %u}",
+                first_bin ? "" : ",", b,
+                HL_MIN_CHUNK_SIZE + (size_t)b * HL_ALIGN, a->tcache_counts[b]);
+        first_bin = false;
+    }
+    fprintf(out, "%s],\n", first_bin ? "" : "\n  ");
+
+    fprintf(out, "  \"chunks\": [\n");
     const uint8_t *p = a->base;
     const uint8_t *end = a->base + a->capacity;
     bool first = true;
@@ -152,7 +223,9 @@ void hl_export_json(const hl_arena_t *a, FILE *out) {
                 state = "free_unsorted";
             }
         }
-        fprintf(out, "    %s{\"header\": \"0x%" PRIxPTR "\", \"size\": %zu, \"prev_inuse\": %s, \"state\": \"%s\"}\n",
+        fprintf(out,
+                "    %s{\"header\": \"0x%" PRIxPTR "\", \"size\": %zu, \"prev_inuse\": %s, "
+                "\"state\": \"%s\"}\n",
                 first ? "" : ",", (uintptr_t)c, sz,
                 hl_prev_inuse(c) ? "true" : "false", state);
         first = false;
@@ -162,4 +235,6 @@ void hl_export_json(const hl_arena_t *a, FILE *out) {
         p += sz;
     }
     fprintf(out, "  ]\n}\n");
+
+    hl_arena_unlock(a);
 }
