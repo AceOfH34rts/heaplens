@@ -1,7 +1,7 @@
 # heaplens
 
-[![CI](https://github.com/AceOfH34rts/heaplens/actions/workflows/ci.yml/badge.svg)](https://github.com/AceOfH34rts/heaplens/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/AceOfH34rts/heaplens)](https://github.com/AceOfH34rts/heaplens/releases)
+[![CI](https://github.com/TheLastRE2/heaplens/actions/workflows/ci.yml/badge.svg)](https://github.com/TheLastRE2/heaplens/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/TheLastRE2/heaplens)](https://github.com/TheLastRE2/heaplens/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **`heaplens`** is a userland dynamic memory allocator, hardening verifier, and heap-state visualizer written in C. Modeled on `glibc`'s `ptmalloc2`, it implements boundary-tag chunk management, 64 per-size `tcache` bins, `glibc >= 2.32` **Safe-Linking (`PROTECT_PTR`)**, `tcache->key` double-free detection, unsorted-bin coalescing, aligned allocation, in-place `realloc` shrink/grow, a thread-safe arena, live telemetry, and JSON state export.
